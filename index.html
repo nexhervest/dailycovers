@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dailycover</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Source+Serif+4:wght@400;600&display=swap">
+<style>
+:root{--a:#1746a2;--bg:#fff;--fg:#14213d;--soft:#eef2f8}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1626;--fg:#e8edf7;--soft:#1b2540;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 "Source Serif 4",Georgia,serif}
+h1,h2,nav,button,.brand{font-family:"Bricolage Grotesque",system-ui,sans-serif;line-height:1.2}
+.wrap{display:flex;min-height:100vh}
+nav{width:210px;flex:none;background:var(--soft);padding:16px;display:flex;flex-direction:column;gap:4px}
+.brand{font-size:24px;font-weight:800;color:var(--a);margin-bottom:12px}
+nav button{text-align:left;background:none;color:var(--fg)}
+button{border:0;border-radius:6px;padding:8px 12px;background:var(--a);color:#fff;cursor:pointer;font-size:15px}
+nav button.on{background:var(--a);color:#fff}
+main{flex:1;padding:24px;min-width:0;max-width:960px}
+input,textarea,select{width:100%;padding:9px;margin:4px 0 10px;border:1px solid #8896b3;border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
+input[type=color]{width:64px;height:40px;padding:2px}
+img{max-width:100%;display:block;border-radius:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:20px}
+.magazine>:first-child{grid-column:1/-1}.list{grid-template-columns:1fr}
+article{border-top:4px solid var(--a);padding-top:8px;overflow-wrap:anywhere}
+.body{white-space:pre-wrap}.note{background:var(--a);color:#fff;padding:10px 14px;border-radius:6px;margin-bottom:16px}
+.ad{display:block;border:2px dashed var(--a);padding:14px;margin:20px 0;text-align:center;color:var(--fg)}
+.ad img{margin:auto;max-height:160px;object-fit:contain}.row{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--soft)}
+@media(max-width:700px){.wrap{display:block}nav{width:100%;flex-direction:row;overflow-x:auto;align-items:center}nav button{white-space:nowrap}.brand{margin:0 8px 0 0;font-size:18px;white-space:nowrap}main{padding:16px}}
+</style>
+<div class="wrap"><nav id="nav"></nav><main id="main">Loading…</main></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// 1. Paste your two values from Supabase: Project Settings > API
+const SUPABASE_URL = "https://vbyeuaetjbkkvyaezlqn.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_-BI06DPaWD5jh26CO9F-vw_2g6KqPol";
+
+const ready = SUPABASE_URL.startsWith("https://");
+const sb = ready ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+let stats = {}, seen = new Set(), items = {}, admin = false, view = "home", open = null, editing = null, msg = "", filter = "";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const all = t => Object.entries(items).filter(([, v]) => v.type === t).sort((a, b) => b[1].at - a[1].at);
+const cfg = () => Object.assign({ name: "Dailycover", color: "#1746a2", template: "grid" }, items.settings);
+const safeImg = u => /^https:\/\//.test(u || "") ? `<img src="${esc(u)}" alt="" loading="lazy">` : "";
+
+async function load() {
+  const { data, error } = await sb.from("items").select("*");
+  if (error) { $("main").textContent = "Could not load the blog. Check your Supabase URL and key."; return false }
+  items = {}; data.forEach(r => items[r.id] = r.data); await loadStats(); return true
+}
+async function loadStats() {
+  const { data } = await sb.from("ad_stats").select("*"); stats = {}; (data || []).forEach(x => stats[x.ad_id] = x)
+}
+async function save(id, v) {
+  const { error } = await sb.from("items").upsert({ id, type: v.type, data: v });
+  if (error) msg = "Not saved. Sign in again and retry."; else { items[id] = v; msg = "Saved" }
+  render()
+}
+async function remove(id) {
+  const { error } = await sb.from("items").delete().eq("id", id);
+  if (error) msg = "Not deleted. Sign in again and retry."; else { delete items[id]; msg = "Deleted" }
+  render()
+}
+async function upload(file) {
+  const name = Date.now() + "-" + file.name.replace(/[^\w.]/g, "_");
+  const { error } = await sb.storage.from("gallery").upload(name, file);
+  if (error) throw error;
+  return sb.storage.from("gallery").getPublicUrl(name).data.publicUrl
+}
+
+const ADMIN = [["post", "Posts"], ["page", "Pages"], ["category", "Categories"], ["media", "Upload gallery"], ["design", "Templates & colors"], ["notice", "Announcements"], ["ad", "Ads"]];
+function go(v, o = null) { view = v; open = o; editing = null; msg = ""; location.hash = v === "home" ? "" : v; if (v === "ad") loadStats().then(render); render(); scrollTo(0, 0) }
+function nav() {
+  const c = cfg(), links = [["home", "Home"], ["gallery", "Gallery"], ...all("page").map(([id, p]) => ["p:" + id, p.title])];
+  $("nav").innerHTML = `<div class="brand">${esc(c.name)}</div>` +
+    [...links, ...(admin ? ADMIN : [])].map(([k, l]) => `<button data-go="${esc(k)}" class="${view === k ? "on" : ""}">${esc(l)}</button>`).join("") +
+    (admin ? `<button data-out>Sign out</button>` : `<button data-go="login">Admin</button>`)
+}
+function card([id, p]) { return `<article>${safeImg(p.img)}<h2>${esc(p.title)}</h2><small>${esc(p.cat || "")}</small><p>${esc((p.body || "").slice(0, 140))}</p><button data-read="${esc(id)}">Read post</button></article>` }
+const today = () => new Date().toISOString().slice(0, 10);
+const active = a => (!a.start || a.start <= today()) && (!a.end || a.end >= today());
+function ads() {
+  return all("ad").filter(([, a]) => active(a)).slice(0, 2).map(([id, a]) => {
+    if (!admin && !seen.has(id)) { seen.add(id); sb.rpc("track_ad", { p_id: id, p_kind: "view" }).then(() => { }) }
+    const inner = a.img ? safeImg(a.img) : "Ad: " + esc(a.title);
+    return /^https:\/\//.test(a.link) ? `<a class="ad" data-ad="${esc(id)}" href="${esc(a.link)}" target="_blank" rel="noopener sponsored">${inner}</a>` : `<div class="ad">${inner}</div>`
+  }).join("")
+}
+function home() {
+  if (open && items[open]) { const p = items[open]; return `<button data-go="home">Back to posts</button><h1>${esc(p.title)}</h1>${safeImg(p.img)}<p class="body">${esc(p.body)}</p>${ads()}` }
+  const n = all("notice")[0], posts = all("post").filter(([, p]) => !filter || p.cat === filter);
+  return (n ? `<div class="note">${esc(n[1].title)}</div>` : "") + `<h1>Latest posts</h1><select id="filter"><option value="">All categories</option>${all("category").map(([, c]) => `<option ${filter === c.title ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select><div class="grid ${esc(cfg().template)}">${posts.map(card).join("") || "<p>No posts yet.</p>"}</div>${ads()}`
+}
+function login() { return `<h1>Admin sign in</h1><label>Email<input id="em" type="email" autocomplete="username"></label><label>Password<input id="pw" type="password" autocomplete="current-password"></label><button data-login>Sign in</button><p id="lm">${esc(msg)}</p>` }
+function manage(t) {
+  const e = items[editing] || {}, label = ADMIN.find(a => a[0] === t)[1];
+  let f = `<label>${t === "notice" ? "Message" : t === "media" ? "Caption" : "Title"}<input id="title" value="${esc(e.title)}"></label>`;
+  if (t === "post") f += `<label>Category<select id="cat"><option value="">None</option>${all("category").map(([, c]) => `<option ${e.cat === c.title ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label>`;
+  if (t === "post" || t === "page") f += `<label>Content<textarea id="body" rows="8">${esc(e.body)}</textarea></label>`;
+  if (t === "post" || t === "media" || t === "ad") f += `<label>Image<input type="file" id="file" accept="image/*"></label>`;
+  if (t === "ad") f += `<label>Link (https://…)<input id="link" value="${esc(e.link)}"></label><label>Start date<input type="date" id="start" value="${esc(e.start)}"></label><label>End date<input type="date" id="end" value="${esc(e.end)}"></label>`;
+  return `<h1>${label}</h1>${f}<button data-save="${t}">${editing ? "Save changes" : "Add"}</button><p id="sm">${esc(msg)}</p>` +
+    all(t).map(([id, v]) => `<div class="row"><span>${esc(v.title)}${t === "ad" ? adInfo(id, v) : ""}</span><span><button data-edit="${esc(id)}">Edit</button> <button data-del="${esc(id)}">Delete</button></span></div>`).join("")
+}
+function adInfo(id, a) {
+  const s = stats[id] || { views: 0, clicks: 0 }, ctr = s.views ? (s.clicks / s.views * 100).toFixed(1) : "0.0";
+  return `<br><small>${esc(a.start || "any date")} to ${esc(a.end || "open")} · ${active(a) ? "running" : "not running"} · ${s.views} views · ${s.clicks} clicks · ${ctr}% click rate</small>`
+}
+function design() {
+  const c = cfg(); return `<h1>Templates & colors</h1><label>Blog name<input id="name" value="${esc(c.name)}"></label><label>Template<select id="template">${["grid", "magazine", "list"].map(t => `<option ${c.template === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label>Main color<br><input type="color" id="color" value="${esc(c.color)}"></label><br><button data-design>Save design</button><p>${esc(msg)}</p>`
+}
+function render() {
+  document.documentElement.style.setProperty("--a", cfg().color); document.title = cfg().name; nav();
+  let h;
+  if (view === "home") h = home();
+  else if (view === "gallery") h = `<h1>Gallery</h1><div class="grid">${all("media").map(([, m]) => `<figure style="margin:0">${safeImg(m.img)}<figcaption>${esc(m.title)}</figcaption></figure>`).join("") || "<p>No pictures yet.</p>"}</div>`;
+  else if (view.startsWith("p:")) { const p = items[view.slice(2)] || {}; h = `<h1>${esc(p.title)}</h1><p class="body">${esc(p.body)}</p>` }
+  else if (view === "login") h = admin ? "<h1>You are signed in</h1>" : login();
+  else if (!admin) h = login();
+  else if (view === "design") h = design();
+  else h = manage(view);
+  $("main").innerHTML = h
+}
+document.addEventListener("change", e => { if (e.target.id === "filter") { filter = e.target.value; render() } });
+document.addEventListener("click", async e => {
+  const ad = e.target.closest("a[data-ad]");
+  if (ad) { if (!admin) sb.rpc("track_ad", { p_id: ad.dataset.ad, p_kind: "click" }).then(() => { }); return }
+  const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+  if (d.go) go(d.go);
+  else if (d.read) go("home", d.read);
+  else if ("out" in d) { await sb.auth.signOut(); admin = false; go("home") }
+  else if ("login" in d) {
+    const { error } = await sb.auth.signInWithPassword({ email: $("em").value.trim(), password: $("pw").value });
+    if (error) $("lm").textContent = "Wrong email or password."; else { admin = true; go("post") }
+  }
+  else if (d.edit) { editing = d.edit; msg = ""; render(); scrollTo(0, 0) }
+  else if (d.del) { if (b.textContent === "Confirm delete") remove(d.del); else b.textContent = "Confirm delete" }
+  else if ("design" in d) save("settings", { type: "settings", at: 0, name: $("name").value, template: $("template").value, color: $("color").value });
+  else if (d.save) {
+    const t = d.save, old = items[editing] || {}, title = $("title").value.trim();
+    if (!title) { $("sm").textContent = "Enter a title first."; return }
+    const v = { ...old, type: t, title, at: old.at || Date.now() };
+    for (const k of ["cat", "body", "link", "start", "end"]) if ($(k)) v[k] = $(k).value;
+    b.disabled = true;
+    try { const f = $("file")?.files[0]; if (f) v.img = await upload(f) }
+    catch (x) { b.disabled = false; $("sm").textContent = "Image upload failed. Try a smaller image."; return }
+    const id = editing || t + Date.now(); editing = null; save(id, v)
+  }
+});
+(async () => {
+  if (!ready) { $("main").innerHTML = "<h1>Almost there</h1><p>Open index.html, paste your Supabase URL and anon key at the top, then upload the file again.</p>"; return }
+  const { data } = await sb.auth.getSession(); admin = !!data.session;
+  if (await load()) { const h = location.hash.slice(1); if (h) view = h; render() }
+})();
+</script>
