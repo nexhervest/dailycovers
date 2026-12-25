@@ -25,7 +25,7 @@ img{max-width:100%;display:block;border-radius:6px}
 article{border-top:4px solid var(--a);padding-top:8px;overflow-wrap:anywhere}
 .body{white-space:pre-wrap}.note{background:var(--a);color:#fff;padding:10px 14px;border-radius:6px;margin-bottom:16px}
 .ad{display:block;border:2px dashed var(--a);padding:14px;margin:20px 0;text-align:center;color:var(--fg)}
-.ad img{margin:auto;max-height:160px;object-fit:contain}.share a{color:var(--a);margin-right:12px}.share button{margin:4px 8px 4px 0}.row{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--soft)}
+.ad img{margin:auto;max-height:160px;object-fit:contain}.adbox{display:grid;margin:20px 0}.adbox .slide{grid-area:1/1;margin:0;opacity:0;transition:opacity .8s;pointer-events:none}.adbox .slide.show{opacity:1;pointer-events:auto}.share a{color:var(--a);margin-right:12px}.share button{margin:4px 8px 4px 0}.row{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--soft)}
 @media(max-width:700px){.wrap{display:block}nav{width:100%;flex-direction:row;flex-wrap:wrap;align-items:center}.brand{width:100%;margin:0 0 4px;font-size:22px}main{padding:16px}}
 </style>
 <div class="wrap"><nav id="nav"></nav><main id="main">Loading…</main></div>
@@ -85,12 +85,26 @@ const getLiked = () => { try { return JSON.parse(localStorage.getItem("dc_liked"
 const setLiked = a => { try { localStorage.setItem("dc_liked", JSON.stringify(a)) } catch (e) { } };
 const today = () => new Date().toISOString().slice(0, 10);
 const active = a => (!a.start || a.start <= today()) && (!a.end || a.end >= today());
+let adTimer;
 function ads() {
-  return all("ad").filter(([, a]) => active(a)).slice(0, 2).map(([id, a]) => {
-    if (!admin && !seen.has(id)) { seen.add(id); sb.rpc("track_ad", { p_id: id, p_kind: "view" }).then(() => { }) }
+  const list = all("ad").filter(([, a]) => active(a)).slice(0, 8);
+  if (!list.length) return "";
+  return `<div class="adbox">` + list.map(([id, a]) => {
     const inner = a.img ? safeImg(a.img) : "Ad: " + esc(a.title);
-    return /^https:\/\//.test(a.link) ? `<a class="ad" data-ad="${esc(id)}" href="${esc(a.link)}" target="_blank" rel="noopener sponsored">${inner}</a>` : `<div class="ad">${inner}</div>`
-  }).join("")
+    return /^https:\/\//.test(a.link) ? `<a class="ad slide" data-id="${esc(id)}" data-ad="${esc(id)}" href="${esc(a.link)}" target="_blank" rel="noopener sponsored">${inner}</a>` : `<div class="ad slide" data-id="${esc(id)}">${inner}</div>`
+  }).join("") + `</div>`
+}
+function startAds() {
+  clearInterval(adTimer);
+  const sl = [...document.querySelectorAll(".adbox .slide")]; if (!sl.length) return;
+  let n = 0;
+  const show = i => {
+    sl.forEach((x, k) => x.classList.toggle("show", k === i));
+    const id = sl[i].dataset.id;
+    if (!admin && !seen.has(id)) { seen.add(id); sb.rpc("track_ad", { p_id: id, p_kind: "view" }).then(() => { }) }
+  };
+  show(0);
+  if (sl.length > 1) adTimer = setInterval(() => { n = (n + 1) % sl.length; show(n) }, 5000)
 }
 function shareBar(id, p) {
   const u = encodeURIComponent(location.origin + location.pathname + "#read-" + id), t = encodeURIComponent(p.title), e = esc(id);
@@ -131,7 +145,7 @@ function render() {
   else if (!admin) h = login();
   else if (view === "design") h = design();
   else h = manage(view);
-  $("main").innerHTML = h
+  $("main").innerHTML = h; startAds()
 }
 document.addEventListener("change", e => { if (e.target.id === "filter") { filter = e.target.value; render() } });
 let taps = 0, tapT;
