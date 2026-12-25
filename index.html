@@ -134,7 +134,9 @@ function render() {
   $("main").innerHTML = h
 }
 document.addEventListener("change", e => { if (e.target.id === "filter") { filter = e.target.value; render() } });
+let taps = 0, tapT;
 document.addEventListener("click", async e => {
+  if (e.target.closest(".brand")) { taps++; clearTimeout(tapT); tapT = setTimeout(() => taps = 0, 1500); if (taps >= 3 && !admin) { taps = 0; go("login"); return } }
   const ad = e.target.closest("a[data-ad]");
   if (ad) { if (!admin) sb.rpc("track_ad", { p_id: ad.dataset.ad, p_kind: "click" }).then(() => { }); return }
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
