@@ -38,3 +38,17 @@ drop policy if exists "admin delete pictures" on storage.objects;
 create policy "public view pictures" on storage.objects for select using (bucket_id = 'gallery');
 create policy "admin upload pictures" on storage.objects for insert to authenticated with check (bucket_id = 'gallery');
 create policy "admin delete pictures" on storage.objects for delete to authenticated using (bucket_id = 'gallery');
+
+-- Reader likes (one +1 per tap, only on real posts)
+create table if not exists post_likes (post_id text primary key, likes int not null default 0);
+alter table post_likes enable row level security;
+drop policy if exists "public read likes" on post_likes;
+create policy "public read likes" on post_likes for select using (true);
+create or replace function like_post(p_id text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (select 1 from items where id = p_id and type = 'post') then return; end if;
+  insert into post_likes (post_id, likes) values (p_id, 1)
+  on conflict (post_id) do update set likes = post_likes.likes + 1;
+end $$;
+grant execute on function like_post(text) to anon, authenticated;

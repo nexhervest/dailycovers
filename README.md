@@ -41,3 +41,12 @@ Add a free analytics tool. Cloudflare Web Analytics or Google Analytics 4 both g
 
 ## Selling ads manually
 Add each advertiser in Admin > Ads: title, their https link, a banner image, and start and end dates. The Ads list shows views, clicks and click rate for each ad. After updating, re-run the new `schema.sql` in Supabase (safe to run again). Agree a price per week with them, take payment by bank transfer or a Paystack payment link, and remove the ad in the Ads list when the period ends.
+
+## Hidden admin login
+The Admin button is hidden from visitors. Sign in at `https://YOUR-USERNAME.github.io/dailycovers/#login`.
+
+## Put it on your phone's home screen
+Open your site in Safari, tap Share, then Add to Home Screen. Upload `index.html`, `manifest.json`, `icon.png` and `schema.sql` to GitHub. Run the updated `schema.sql` again in Supabase (adds reader likes).
+
+## Reader features
+Readers can like, save (kept on their own phone, see Saved in the menu), and share every post.

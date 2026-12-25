@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dailycover</title>
+<meta name="theme-color" content="#1746a2"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Dailycover"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Source+Serif+4:wght@400;600&display=swap">
 <style>
 :root{--a:#1746a2;--bg:#fff;--fg:#14213d;--soft:#eef2f8}
@@ -24,8 +25,8 @@ img{max-width:100%;display:block;border-radius:6px}
 article{border-top:4px solid var(--a);padding-top:8px;overflow-wrap:anywhere}
 .body{white-space:pre-wrap}.note{background:var(--a);color:#fff;padding:10px 14px;border-radius:6px;margin-bottom:16px}
 .ad{display:block;border:2px dashed var(--a);padding:14px;margin:20px 0;text-align:center;color:var(--fg)}
-.ad img{margin:auto;max-height:160px;object-fit:contain}.row{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--soft)}
-@media(max-width:700px){.wrap{display:block}nav{width:100%;flex-direction:row;overflow-x:auto;align-items:center}nav button{white-space:nowrap}.brand{margin:0 8px 0 0;font-size:18px;white-space:nowrap}main{padding:16px}}
+.ad img{margin:auto;max-height:160px;object-fit:contain}.share a{color:var(--a);margin-right:12px}.share button{margin:4px 8px 4px 0}.row{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--soft)}
+@media(max-width:700px){.wrap{display:block}nav{width:100%;flex-direction:row;flex-wrap:wrap;align-items:center}.brand{width:100%;margin:0 0 4px;font-size:22px}main{padding:16px}}
 </style>
 <div class="wrap"><nav id="nav"></nav><main id="main">Loading…</main></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -36,7 +37,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_-BI06DPaWD5jh26CO9F-vw_2g6KqPol";
 
 const ready = SUPABASE_URL.startsWith("https://");
 const sb = ready ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
-let stats = {}, seen = new Set(), items = {}, admin = false, view = "home", open = null, editing = null, msg = "", filter = "";
+let likes = {}, stats = {}, seen = new Set(), items = {}, admin = false, view = "home", open = null, editing = null, msg = "", filter = "";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 const all = t => Object.entries(items).filter(([, v]) => v.type === t).sort((a, b) => b[1].at - a[1].at);
@@ -49,7 +50,8 @@ async function load() {
   items = {}; data.forEach(r => items[r.id] = r.data); await loadStats(); return true
 }
 async function loadStats() {
-  const { data } = await sb.from("ad_stats").select("*"); stats = {}; (data || []).forEach(x => stats[x.ad_id] = x)
+  const { data } = await sb.from("ad_stats").select("*"); stats = {}; (data || []).forEach(x => stats[x.ad_id] = x);
+  const r = await sb.from("post_likes").select("*"); likes = {}; (r.data || []).forEach(x => likes[x.post_id] = x.likes)
 }
 async function save(id, v) {
   const { error } = await sb.from("items").upsert({ id, type: v.type, data: v });
@@ -69,14 +71,18 @@ async function upload(file) {
 }
 
 const ADMIN = [["post", "Posts"], ["page", "Pages"], ["category", "Categories"], ["media", "Upload gallery"], ["design", "Templates & colors"], ["notice", "Announcements"], ["ad", "Ads"]];
-function go(v, o = null) { view = v; open = o; editing = null; msg = ""; location.hash = v === "home" ? "" : v; if (v === "ad") loadStats().then(render); render(); scrollTo(0, 0) }
+function go(v, o = null) { view = v; open = o; editing = null; msg = ""; location.hash = o ? "read-" + o : v === "home" ? "" : v; if (v === "ad") loadStats().then(render); render(); scrollTo(0, 0) }
 function nav() {
-  const c = cfg(), links = [["home", "Home"], ["gallery", "Gallery"], ...all("page").map(([id, p]) => ["p:" + id, p.title])];
+  const c = cfg(), links = [["home", "Home"], ["gallery", "Gallery"], ["saved", "Saved"], ...all("page").map(([id, p]) => ["p:" + id, p.title])];
   $("nav").innerHTML = `<div class="brand">${esc(c.name)}</div>` +
     [...links, ...(admin ? ADMIN : [])].map(([k, l]) => `<button data-go="${esc(k)}" class="${view === k ? "on" : ""}">${esc(l)}</button>`).join("") +
-    (admin ? `<button data-out>Sign out</button>` : `<button data-go="login">Admin</button>`)
+    (admin ? `<button data-out>Sign out</button>` : "")
 }
 function card([id, p]) { return `<article>${safeImg(p.img)}<h2>${esc(p.title)}</h2><small>${esc(p.cat || "")}</small><p>${esc((p.body || "").slice(0, 140))}</p><button data-read="${esc(id)}">Read post</button></article>` }
+const getSaved = () => { try { return JSON.parse(localStorage.getItem("dc_saved") || "[]") } catch (e) { return [] } };
+const setSaved = a => { try { localStorage.setItem("dc_saved", JSON.stringify(a)) } catch (e) { } };
+const getLiked = () => { try { return JSON.parse(localStorage.getItem("dc_liked") || "[]") } catch (e) { return [] } };
+const setLiked = a => { try { localStorage.setItem("dc_liked", JSON.stringify(a)) } catch (e) { } };
 const today = () => new Date().toISOString().slice(0, 10);
 const active = a => (!a.start || a.start <= today()) && (!a.end || a.end >= today());
 function ads() {
@@ -86,8 +92,13 @@ function ads() {
     return /^https:\/\//.test(a.link) ? `<a class="ad" data-ad="${esc(id)}" href="${esc(a.link)}" target="_blank" rel="noopener sponsored">${inner}</a>` : `<div class="ad">${inner}</div>`
   }).join("")
 }
+function shareBar(id, p) {
+  const u = encodeURIComponent(location.origin + location.pathname + "#read-" + id), t = encodeURIComponent(p.title), e = esc(id);
+  const liked = getLiked().includes(id), saved = getSaved().includes(id);
+  return `<p class="share"><button data-like="${e}">${liked ? "❤ Liked" : "🤍 Like"} (${likes[id] || 0})</button><button data-bm="${e}">${saved ? "🔖 Saved" : "🔖 Save"}</button>${navigator.share ? `<button data-native="${e}">Share</button>` : ""}</p><p class="share"><b>Share:</b> <a href="https://wa.me/?text=${t}%20${u}" target="_blank" rel="noopener">WhatsApp</a><a href="https://www.facebook.com/sharer/sharer.php?u=${u}" target="_blank" rel="noopener">Facebook</a><a href="https://twitter.com/intent/tweet?text=${t}&url=${u}" target="_blank" rel="noopener">X</a><button data-copy="${e}">Copy link</button></p>`
+}
 function home() {
-  if (open && items[open]) { const p = items[open]; return `<button data-go="home">Back to posts</button><h1>${esc(p.title)}</h1>${safeImg(p.img)}<p class="body">${esc(p.body)}</p>${ads()}` }
+  if (open && items[open]) { const p = items[open]; return `<button data-go="home">Back to posts</button><h1>${esc(p.title)}</h1>${safeImg(p.img)}<p class="body">${esc(p.body)}</p>${shareBar(open, p)}${ads()}` }
   const n = all("notice")[0], posts = all("post").filter(([, p]) => !filter || p.cat === filter);
   return (n ? `<div class="note">${esc(n[1].title)}</div>` : "") + `<h1>Latest posts</h1><select id="filter"><option value="">All categories</option>${all("category").map(([, c]) => `<option ${filter === c.title ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select><div class="grid ${esc(cfg().template)}">${posts.map(card).join("") || "<p>No posts yet.</p>"}</div>${ads()}`
 }
@@ -100,7 +111,7 @@ function manage(t) {
   if (t === "post" || t === "media" || t === "ad") f += `<label>Image<input type="file" id="file" accept="image/*"></label>`;
   if (t === "ad") f += `<label>Link (https://…)<input id="link" value="${esc(e.link)}"></label><label>Start date<input type="date" id="start" value="${esc(e.start)}"></label><label>End date<input type="date" id="end" value="${esc(e.end)}"></label>`;
   return `<h1>${label}</h1>${f}<button data-save="${t}">${editing ? "Save changes" : "Add"}</button><p id="sm">${esc(msg)}</p>` +
-    all(t).map(([id, v]) => `<div class="row"><span>${esc(v.title)}${t === "ad" ? adInfo(id, v) : ""}</span><span><button data-edit="${esc(id)}">Edit</button> <button data-del="${esc(id)}">Delete</button></span></div>`).join("")
+    all(t).map(([id, v]) => `<div class="row"><span>${esc(v.title)}${t === "ad" ? adInfo(id, v) : t === "post" ? `<br><small>❤ ${likes[id] || 0} likes</small>` : ""}</span><span><button data-edit="${esc(id)}">Edit</button> <button data-del="${esc(id)}">Delete</button></span></div>`).join("")
 }
 function adInfo(id, a) {
   const s = stats[id] || { views: 0, clicks: 0 }, ctr = s.views ? (s.clicks / s.views * 100).toFixed(1) : "0.0";
@@ -113,6 +124,7 @@ function render() {
   document.documentElement.style.setProperty("--a", cfg().color); document.title = cfg().name; nav();
   let h;
   if (view === "home") h = home();
+  else if (view === "saved") { const ids = getSaved(), ps = all("post").filter(([id]) => ids.includes(id)); h = `<h1>Saved posts</h1><div class="grid">${ps.map(card).join("") || "<p>Nothing saved yet. Open a post and tap Save.</p>"}</div>` }
   else if (view === "gallery") h = `<h1>Gallery</h1><div class="grid">${all("media").map(([, m]) => `<figure style="margin:0">${safeImg(m.img)}<figcaption>${esc(m.title)}</figcaption></figure>`).join("") || "<p>No pictures yet.</p>"}</div>`;
   else if (view.startsWith("p:")) { const p = items[view.slice(2)] || {}; h = `<h1>${esc(p.title)}</h1><p class="body">${esc(p.body)}</p>` }
   else if (view === "login") h = admin ? "<h1>You are signed in</h1>" : login();
@@ -128,6 +140,10 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
   if (d.go) go(d.go);
   else if (d.read) go("home", d.read);
+  else if (d.like) { const l = getLiked(); if (l.includes(d.like)) return; setLiked([...l, d.like]); likes[d.like] = (likes[d.like] || 0) + 1; sb.rpc("like_post", { p_id: d.like }).then(() => { }); render() }
+  else if (d.bm) { const v = getSaved(); setSaved(v.includes(d.bm) ? v.filter(x => x !== d.bm) : [...v, d.bm]); render() }
+  else if (d.native) { const p = items[d.native]; navigator.share({ title: p.title, url: location.origin + location.pathname + "#read-" + d.native }).catch(() => { }) }
+  else if (d.copy) { navigator.clipboard.writeText(location.origin + location.pathname + "#read-" + d.copy).then(() => b.textContent = "Copied", () => b.textContent = "Copy failed") }
   else if ("out" in d) { await sb.auth.signOut(); admin = false; go("home") }
   else if ("login" in d) {
     const { error } = await sb.auth.signInWithPassword({ email: $("em").value.trim(), password: $("pw").value });
@@ -150,6 +166,6 @@ document.addEventListener("click", async e => {
 (async () => {
   if (!ready) { $("main").innerHTML = "<h1>Almost there</h1><p>Open index.html, paste your Supabase URL and anon key at the top, then upload the file again.</p>"; return }
   const { data } = await sb.auth.getSession(); admin = !!data.session;
-  if (await load()) { const h = location.hash.slice(1); if (h) view = h; render() }
+  if (await load()) { const h = location.hash.slice(1); if (h.startsWith("read-")) open = h.slice(5); else if (h) view = h; render() }
 })();
 </script>
